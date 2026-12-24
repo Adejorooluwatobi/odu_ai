@@ -1,0 +1,12 @@
+# Aríran 3-class YOLO dataset configuration
+# Split strictly by chain_id and session_id (see ml/ariran/capture_protocol.md)
+
+path: /kaggle/working/ariran_dataset
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: open
+  1: closed
+  2: uncertain

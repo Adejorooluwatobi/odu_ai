@@ -163,3 +163,39 @@ def test_ohun_transcribe_and_speak_endpoints() -> None:
     assert body["content_type"] == "audio/wav"
     raw = base64.b64decode(body["audio_base64"])
     assert raw.startswith(b"RIFF")
+
+
+def test_ariran_whole_cast_evaluator_and_leakage_guard() -> None:
+    import pytest
+
+    from ml.ariran.eval_whole_cast import (
+        CastEvalRecord,
+        assert_no_split_leakage,
+        evaluate_whole_casts,
+    )
+
+    # Leakage caught when same (chain, session) appears in both train and test
+    with pytest.raises(ValueError, match="Data leakage"):
+        assert_no_split_leakage(
+            ["chain01_sess01_mat_daylight_001.jpg"],
+            ["chain01_sess01_mat_daylight_002.jpg"],
+        )
+
+    # Clean split passes
+    assert_no_split_leakage(
+        ["chain01_sess01_mat_daylight_001.jpg"],
+        ["chain02_sess02_wood_warm_001.jpg"],
+    )
+
+    # Whole-cast gate check
+    metrics = evaluate_whole_casts(
+        [
+            CastEvalRecord("chain02_sess02_a_b_01.jpg", "11111111", "11111111"),
+            CastEvalRecord("chain02_sess02_a_b_02.jpg", "00000000", "00000000"),
+            CastEvalRecord("chain02_sess02_a_b_03.jpg", "11110000", "11110001"),  # 1 shell wrong
+        ],
+        gate=0.95,
+    )
+    assert metrics.exact_whole_casts == 2
+    assert metrics.whole_cast_accuracy == round(2 / 3, 4)
+    assert metrics.passed_gate is False

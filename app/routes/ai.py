@@ -15,8 +15,8 @@ from app.providers.embeddings import DeterministicHashEmbeddingProvider
 from app.providers.stubs import (
     OpenAICompatibleLLMProvider,
     StubLLMProvider,
-    StubShellDetector,
 )
+from app.providers.vision import build_shell_detector
 from app.providers.voice import StubSpeechToTextProvider, StubTextToSpeechProvider
 
 router = APIRouter(prefix="/ai", tags=["Internal AI Engine"])
@@ -183,7 +183,7 @@ def speak_text(payload: SpeakRequest) -> SpeakResponse:
 async def detect_shells(file: UploadFile = File(...)) -> DetectShellsResponse:  # noqa: B008
     settings = get_ai_settings()
     image_bytes = await file.read()
-    detector = StubShellDetector(settings)
+    detector = build_shell_detector(settings)
     result = detector.detect(image_bytes)
     return DetectShellsResponse(
         boxes=[
