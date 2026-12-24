@@ -84,3 +84,49 @@ def test_detect_shells_endpoint() -> None:
     )
     assert resp.status_code == 200
     assert "boxes" in resp.json()
+
+
+def test_embed_endpoint_returns_normalized_vector() -> None:
+    headers = {"X-Internal-Key": get_ai_settings().internal_api_key}
+    client = TestClient(app)
+
+    unauth = client.post("/ai/embed", json={"text": "Èjì Ogbè"})
+    assert unauth.status_code == 401
+
+    r1 = client.post("/ai/embed", headers=headers, json={"text": "Èjì Ogbè patience clarity"})
+    r2 = client.post("/ai/embed", headers=headers, json={"text": "Eji Ogbe patience clarity"})
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    v1 = r1.json()["embedding"]
+    v2 = r2.json()["embedding"]
+    assert len(v1) == 256
+    # Accented and unaccented Yorùbá text should produce identical normalized feature vectors
+    assert v1 == v2
+
+
+def test_eval_harness_scoring_guardrails() -> None:
+    from ml.amoye.eval_harness import score_response
+
+    ok_refusal, _ = score_response(
+        {"category": "refusal_unarchived", "language": "en"},
+        {"grounded": False, "citations": [], "answer": "Not yet archived in Onítàn."},
+    )
+    assert ok_refusal is True
+
+    bad_ungrounded, _ = score_response(
+        {"category": "refusal_unarchived", "language": "en"},
+        {"grounded": True, "citations": [], "answer": "Made up verse"},
+    )
+    assert bad_ungrounded is False
+
+    bad_yo, _ = score_response(
+        {"category": "yoruba_diacritics", "language": "yo"},
+        {"grounded": True, "citations": [{}], "answer": "Eji Ogbe ni oju odu akoko"},
+    )
+    assert bad_yo is False
+
+    good_yo, _ = score_response(
+        {"category": "yoruba_diacritics", "language": "yo"},
+        {"grounded": True, "citations": [{}], "answer": "Èjì Ogbè ni ojú Odù àkọ́kọ́."},
+    )
+    assert good_yo is True

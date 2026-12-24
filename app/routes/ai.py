@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from app.core.auth import require_internal_key
 from app.core.config import get_ai_settings
 from app.interfaces.contracts import LLMRequest
+from app.providers.embeddings import DeterministicHashEmbeddingProvider
 from app.providers.stubs import (
     OpenAICompatibleLLMProvider,
     StubLLMProvider,
@@ -64,6 +65,18 @@ class DetectShellsResponse(BaseModel):
     latency_ms: int
 
 
+class EmbedRequest(BaseModel):
+    text: str = Field(..., min_length=1)
+
+
+class EmbedResponse(BaseModel):
+    embedding: list[float]
+    dimensions: int
+    model_name: str
+    license: str
+    latency_ms: int
+
+
 @router.get("/health")
 def ai_health() -> dict[str, object]:
     settings = get_ai_settings()
@@ -78,6 +91,23 @@ def ai_health() -> dict[str, object]:
             "ohun_tts": {"model": settings.ohun_tts_model, "license": settings.ohun_tts_license},
         },
     }
+
+
+@router.post(
+    "/embed",
+    response_model=EmbedResponse,
+    dependencies=[Depends(require_internal_key)],
+)
+def embed_text(payload: EmbedRequest) -> EmbedResponse:
+    provider = DeterministicHashEmbeddingProvider()
+    res = provider.embed(payload.text)
+    return EmbedResponse(
+        embedding=res.embedding,
+        dimensions=res.dimensions,
+        model_name=res.model_name,
+        license=res.license,
+        latency_ms=res.latency_ms,
+    )
 
 
 @router.post(
