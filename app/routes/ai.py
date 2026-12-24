@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from pydantic import BaseModel, Field
 
 from app.core.auth import require_internal_key
@@ -16,6 +17,7 @@ from app.providers.stubs import (
     StubLLMProvider,
     StubShellDetector,
 )
+from app.providers.voice import StubSpeechToTextProvider, StubTextToSpeechProvider
 
 router = APIRouter(prefix="/ai", tags=["Internal AI Engine"])
 
@@ -77,6 +79,28 @@ class EmbedResponse(BaseModel):
     latency_ms: int
 
 
+class TranscribeResponse(BaseModel):
+    text: str
+    detected_language: str
+    model_name: str
+    license: str
+    latency_ms: int
+
+
+class SpeakRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=3000)
+    language: Literal["yo", "en", "fr"] = "yo"
+
+
+class SpeakResponse(BaseModel):
+    audio_base64: str
+    content_type: str
+    language: str
+    model_name: str
+    license: str
+    latency_ms: int
+
+
 @router.get("/health")
 def ai_health() -> dict[str, object]:
     settings = get_ai_settings()
@@ -104,6 +128,47 @@ def embed_text(payload: EmbedRequest) -> EmbedResponse:
     return EmbedResponse(
         embedding=res.embedding,
         dimensions=res.dimensions,
+        model_name=res.model_name,
+        license=res.license,
+        latency_ms=res.latency_ms,
+    )
+
+
+@router.post(
+    "/transcribe",
+    response_model=TranscribeResponse,
+    dependencies=[Depends(require_internal_key)],
+)
+async def transcribe_audio(
+    file: UploadFile = File(...),  # noqa: B008
+    language_hint: str | None = Form(default=None),  # noqa: B008
+) -> TranscribeResponse:
+    settings = get_ai_settings()
+    audio_bytes = await file.read()
+    provider = StubSpeechToTextProvider(settings)
+    res = provider.transcribe(audio_bytes, language_hint=language_hint)
+    return TranscribeResponse(
+        text=res.text,
+        detected_language=res.detected_language,
+        model_name=res.model_name,
+        license=res.license,
+        latency_ms=res.latency_ms,
+    )
+
+
+@router.post(
+    "/speak",
+    response_model=SpeakResponse,
+    dependencies=[Depends(require_internal_key)],
+)
+def speak_text(payload: SpeakRequest) -> SpeakResponse:
+    settings = get_ai_settings()
+    provider = StubTextToSpeechProvider(settings)
+    res = provider.synthesize(payload.text, language=payload.language)
+    return SpeakResponse(
+        audio_base64=base64.b64encode(res.audio_bytes).decode("ascii"),
+        content_type=res.content_type,
+        language=res.language,
         model_name=res.model_name,
         license=res.license,
         latency_ms=res.latency_ms,

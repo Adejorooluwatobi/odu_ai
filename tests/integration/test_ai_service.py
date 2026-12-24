@@ -130,3 +130,36 @@ def test_eval_harness_scoring_guardrails() -> None:
         {"grounded": True, "citations": [{}], "answer": "Èjì Ogbè ni ojú Odù àkọ́kọ́."},
     )
     assert good_yo is True
+
+
+def test_ohun_transcribe_and_speak_endpoints() -> None:
+    import base64
+
+    headers = {"X-Internal-Key": get_ai_settings().internal_api_key}
+    client = TestClient(app)
+
+    # Auth enforced
+    assert client.post("/ai/speak", json={"text": "Èjì Ogbè", "language": "yo"}).status_code == 401
+
+    # Transcribe
+    tr = client.post(
+        "/ai/transcribe",
+        headers=headers,
+        files={"file": ("voice.webm", b"fake-audio", "audio/webm")},
+        data={"language_hint": "yo"},
+    )
+    assert tr.status_code == 200
+    assert tr.json()["detected_language"] == "yo"
+    assert "Èjì Ogbè" in tr.json()["text"]
+
+    # Speak returns valid RIFF/WAVE bytes
+    sp = client.post(
+        "/ai/speak",
+        headers=headers,
+        json={"text": "Èjì Ogbè ni ojú Odù àkọ́kọ́.", "language": "yo"},
+    )
+    assert sp.status_code == 200
+    body = sp.json()
+    assert body["content_type"] == "audio/wav"
+    raw = base64.b64decode(body["audio_base64"])
+    assert raw.startswith(b"RIFF")
